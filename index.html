@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>公約数ヒントアプリ</title>
+<style>
+  :root{
+    --bg:#f7f7fb; --fg:#111; --primary:#2563eb; --muted:#6b7280;
+    --ok:#16a34a; --ng:#dc2626; --card:#ffffff; --ring:#0f172a;
+    --zoom:1;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--fg);
+    font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,"Noto Sans JP",sans-serif;}
+
+  header{position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid #e5e7eb}
+  .wrap{max-width:1200px;margin:auto;padding:10px 12px}
+  h1{font-size:clamp(16px,2.2vw,20px);margin:0 0 4px}
+  .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  label{font-size:10px;color:var(--muted);display:block;margin-bottom:2px}
+  input[type="number"]{appearance:none;border:1px solid #e5e7eb;border-radius:10px;padding:6px 8px;font-size:13px;background:#fff;min-width:100px}
+  button{appearance:none;border:0;border-radius:999px;padding:6px 10px;font-weight:700;background:var(--primary);color:#fff;cursor:pointer;font-size:12px}
+  button.ghost{background:#eef2ff;color:#1f2937}
+  button.light{background:#fff;color:#111;border:1px solid #e5e7eb}
+  .toolbar{display:flex;flex-wrap:wrap;gap:6px;margin-left:6px}
+
+  main{transform:scale(var(--zoom)); transform-origin: top left;}
+  .fitWidth{width:calc(100% / var(--zoom));}
+
+  /* レイアウト：上2／下1（可変表示） */
+  .layout{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto auto;gap:10px;}
+  .topLeft {grid-column:1; grid-row:1;}
+  .topRight{grid-column:2; grid-row:1;}
+  .bottomFull{grid-column:1 / span 2; grid-row:2;}
+  .hidden{display:none !important;}
+  .span2{grid-column:1 / span 2 !important;} /* 1つ入力のときに中央寄せ風 */
+
+  .board{background:var(--card);border:1px solid #e5e7eb;border-radius:12px;padding:8px}
+  .boardHead{font-weight:800;margin-bottom:6px;font-size:13px;color:#111}
+  .boardBody{display:flex;gap:8px;align-items:flex-start}
+
+  .badgeSide{display:flex;flex-direction:column;align-items:center;gap:2px;flex:0 0 110px}
+  .mini{font-size:10px;color:var(--muted)}
+  .badge{
+    width:90px;height:54px;border:3px solid var(--ring);border-radius:8px;background:#fff;
+    display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:900
+  }
+
+  .gridWrap{flex:1;min-width:0}
+  .grid{display:grid;grid-auto-columns:minmax(64px,1fr);grid-auto-flow:column;gap:6px;overflow:auto;padding:2px;}
+  .pair{background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:4px}
+  .top,.bottom{display:flex;align-items:center;justify-content:center}
+  .top{height:28px;background:#f3f4f6;border-radius:6px;font-weight:800;font-size:22px}
+  .bottom{height:30px}
+  .box{width:42px;height:28px;border:2px solid #111;border-radius:6px;text-align:center;font-size:22px;font-weight:800}
+  .answer{display:flex;gap:4px;justify-content:center;margin-top:2px}
+  button.small{padding:3px 6px;font-size:9px;border-radius:6px}
+
+  .result{margin-top:4px;font-weight:700;font-size:12px}
+
+  /* 公約数ハイライト（赤・太字のみ） */
+  .highlight{
+    color: red !important;
+    font-weight: 900 !important;
+  }
+  /* 最大公約数（青・太字・大きめ） */
+  .gcd-highlight{
+    color: blue !important;
+    font-weight: 900 !important;
+    font-size: 26px !important;
+  }
+
+  @media (max-width:900px){
+    .layout{grid-template-columns:1fr}
+    .topLeft,.topRight,.bottomFull{grid-column:1}
+    .badgeSide{flex-basis:100px}
+    .badge{width:86px;height:50px;font-size:24px}
+    .grid{grid-auto-columns:minmax(60px,1fr)}
+    .top{height:26px;font-size:20px}
+    .bottom{height:28px}
+    .box{width:40px;height:26px;font-size:20px}
+  }
+</style>
+</head>
+<body>
+<header class="wrap" id="app-header">
+  <h1>公約数ヒントアプリ</h1>
+  <div class="row">
+    <div><label>数A</label><input id="a" type="number" /></div>
+    <div><label>数B</label><input id="b" type="number" /></div>
+    <div><label>数C</label><input id="c" type="number" /></div>
+    <div class="toolbar">
+      <button id="gen">作成する</button>
+      <button id="check" class="ghost">答えを判定（合計）</button>
+      <button id="hint" class="light">公約数をハイライト</button>
+      <button id="clearSel" class="light">判定表示をクリア</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap fitWidth" id="app-main">
+  <div class="layout">
+    <section class="board topLeft" id="board-small">
+      <div class="boardHead">左：小さい方の数字の約数</div>
+      <div class="boardBody">
+        <div class="badgeSide"><div class="mini">小さい方</div><div id="badge-small" class="badge"></div></div>
+        <div class="gridWrap"><div id="grid-small" class="grid"></div><div id="result-small" class="result"></div></div>
+      </div>
+    </section>
+    <section class="board topRight" id="board-mid">
+      <div class="boardHead">右：真ん中（2数のときは大きい方）の約数</div>
+      <div class="boardBody">
+        <div class="badgeSide"><div class="mini">真ん中/大</div><div id="badge-mid" class="badge"></div></div>
+        <div class="gridWrap"><div id="grid-mid" class="grid"></div><div id="result-mid" class="result"></div></div>
+      </div>
+    </section>
+    <section class="board bottomFull" id="board-large">
+      <div class="boardHead">下：大きい方（3数のとき）の約数</div>
+      <div class="boardBody">
+        <div class="badgeSide"><div class="mini">大きい方</div><div id="badge-large" class="badge"></div></div>
+        <div class="gridWrap"><div id="grid-large" class="grid"></div><div id="result-large" class="result"></div></div>
+      </div>
+    </section>
+  </div>
+  <div id="totalResult" class="result"></div>
+</main>
+
+<script>
+  const els={
+    a:document.getElementById('a'),
+    b:document.getElementById('b'),
+    c:document.getElementById('c'),
+    boards:{
+      small:document.getElementById('board-small'),
+      mid:document.getElementById('board-mid'),
+      large:document.getElementById('board-large'),
+    },
+    badge:{small:document.getElementById('badge-small'),mid:document.getElementById('badge-mid'),large:document.getElementById('badge-large')},
+    grid:{small:document.getElementById('grid-small'),mid:document.getElementById('grid-mid'),large:document.getElementById('grid-large')},
+    result:{small:document.getElementById('result-small'),mid:document.getElementById('result-mid'),large:document.getElementById('result-large')},
+    total:document.getElementById('totalResult')
+  };
+
+  /* 数学系ヘルパー */
+  function gcd(a,b){return b?gcd(b,a%b):Math.abs(a);}
+  function gcdN(arr){
+    if(arr.length===1) return Math.abs(arr[0]);
+    return arr.reduce((acc,x)=>gcd(acc,x));
+  }
+  function allDivisors(n){
+    const small=[],large=[];
+    const lim=Math.floor(Math.sqrt(Math.abs(n)));
+    for(let i=1;i<=lim;i++){
+      if(n%i===0){small.push(i);if(i!==n/i)large.push(n/i);}
+    }
+    return small.concat(large.reverse());
+  }
+  function smallDivisors(n){
+    const out=[];const lim=Math.floor(Math.sqrt(n));
+    for(let i=1;i<=lim;i++) if(n%i===0) out.push(i);
+    return out;
+  }
+
+  /* UI生成 */
+  function renderPairs(gridEl,n){
+    gridEl.innerHTML='';
+    smallDivisors(n).forEach(i=>{
+      const col=document.createElement('div');
+      col.className='pair';
+      col.dataset.top=i;
+      col.dataset.bottom=n/i;
+      col.innerHTML=`
+        <div class="top">${i}</div>
+        <div class="bottom"><input class="box" inputmode="numeric" placeholder="□"></div>
+        <div class="answer">
+          <button class="small light" data-act="reveal">表示</button>
+          <button class="small ghost" data-act="clear">消す</button>
+        </div>`;
+      gridEl.appendChild(col);
+    });
+  }
+
+  function setBoardVisibility(count){
+    // まず全リセット
+    Object.values(els.boards).forEach(b=>{ b.classList.remove('hidden','span2'); });
+
+    if(count===1){
+      els.boards.small.classList.add('span2');
+      els.boards.mid.classList.add('hidden');
+      els.boards.large.classList.add('hidden');
+    }else if(count===2){
+      els.boards.small.classList.remove('span2');
+      els.boards.mid.classList.remove('hidden');
+      els.boards.large.classList.add('hidden');
+    }else{
+      // 3つ
+      els.boards.small.classList.remove('span2');
+      els.boards.mid.classList.remove('hidden');
+      els.boards.large.classList.remove('hidden');
+    }
+  }
+
+  function activeGrids(){
+    const list=[];
+    if(!els.boards.small.classList.contains('hidden')) list.push(els.grid.small);
+    if(!els.boards.mid.classList.contains('hidden')) list.push(els.grid.mid);
+    if(!els.boards.large.classList.contains('hidden')) list.push(els.grid.large);
+    return list;
+  }
+
+  function render(){
+    // クリア
+    ['small','mid','large'].forEach(k=>{
+      els.grid[k].innerHTML='';
+      els.result[k].textContent='';
+      els.badge[k].textContent='';
+    });
+    els.total.textContent='';
+
+    // 入力値取得（2以上のみ有効）→昇順
+    const vals=[+els.a.value,+els.b.value,+els.c.value].filter(v=>v&&v>=2).sort((x,y)=>x-y);
+    const n=vals.length;
+
+    if(n===0){ setBoardVisibility(1); return; } // 何も入力されていないときは1枚表示状態にしておく
+
+    setBoardVisibility(n);
+
+    if(n===1){
+      const [x]=vals;
+      els.badge.small.textContent=x;
+      renderPairs(els.grid.small,x);
+    }else if(n===2){
+      const [s,l]=vals;
+      els.badge.small.textContent=s;
+      els.badge.mid.textContent=l; // 2数時は右上に大きい方
+      renderPairs(els.grid.small,s);
+      renderPairs(els.grid.mid,l);
+    }else{
+      const [s,m,l]=vals;
+      els.badge.small.textContent=s;
+      els.badge.mid.textContent=m;
+      els.badge.large.textContent=l;
+      renderPairs(els.grid.small,s);
+      renderPairs(els.grid.mid,m);
+      renderPairs(els.grid.large,l);
+    }
+  }
+
+  /* ハイライト（公約数＝赤、GCD＝青大きめ） */
+  function highlightCommon(){
+    const vals=[+els.a.value,+els.b.value,+els.c.value].filter(v=>v&&v>=2).sort((x,y)=>x-y);
+    document.querySelectorAll('.top,.box').forEach(el=>el.classList.remove('highlight','gcd-highlight'));
+    if(vals.length===0) return;
+
+    const g=gcdN(vals);                    // 入力数に応じた GCD
+    const commons=new Set(allDivisors(g)); // 公約数集合
+
+    activeGrids().forEach(gridEl=>{
+      gridEl.querySelectorAll('.pair').forEach(col=>{
+        const topVal=+col.dataset.top;
+        const ans=+col.dataset.bottom;
+        const topEl=col.querySelector('.top');
+        const boxEl=col.querySelector('.box');
+
+        if(commons.has(topVal)){
+          if(topVal===g) topEl.classList.add('gcd-highlight');
+          else topEl.classList.add('highlight');
+        }
+        if(boxEl.value.trim()!=='' && +boxEl.value===ans && commons.has(ans)){
+          if(ans===g) boxEl.classList.add('gcd-highlight');
+          else boxEl.classList.add('highlight');
+        }
+      });
+    });
+  }
+
+  /* 判定 */
+  function checkOne(gridEl,resEl){
+    let ok=0,ng=0;
+    gridEl.querySelectorAll('.pair').forEach(col=>{
+      const ans=+col.dataset.bottom;
+      const val=col.querySelector('.box').value.trim();
+      col.classList.remove('valid','invalid');
+      if(!val) return;
+      if(+val===ans){ ok++; col.classList.add('valid'); }
+      else{ ng++; col.classList.add('invalid'); }
+    });
+    resEl.textContent=`〇 ${ok}　× ${ng}`;
+    return {ok,ng};
+  }
+
+  function checkAll(){
+    let totalOK=0,totalNG=0;
+    if(!els.boards.small.classList.contains('hidden')){
+      const L=checkOne(els.grid.small,els.result.small); totalOK+=L.ok; totalNG+=L.ng;
+    }
+    if(!els.boards.mid.classList.contains('hidden')){
+      const M=checkOne(els.grid.mid,els.result.mid); totalOK+=M.ok; totalNG+=M.ng;
+    }
+    if(!els.boards.large.classList.contains('hidden')){
+      const R=checkOne(els.grid.large,els.result.large); totalOK+=R.ok; totalNG+=R.ng;
+    }
+    els.total.textContent=`合計：〇 ${totalOK}　× ${totalNG}`;
+  }
+
+  function clearMarks(){
+    document.querySelectorAll('.highlight,.gcd-highlight').forEach(el=>el.classList.remove('highlight','gcd-highlight'));
+    Object.values(els.result).forEach(r=>r.textContent='');
+    els.total.textContent='';
+  }
+
+  /* 便利操作（表示/消す） */
+  function wireGrid(gridEl){
+    gridEl.addEventListener('click',e=>{
+      const btn=e.target.closest('button'); if(!btn) return;
+      const col=e.target.closest('.pair'); const box=col.querySelector('.box');
+      if(btn.dataset.act==='reveal'){ box.value=Math.floor(+col.dataset.bottom); col.classList.remove('valid','invalid'); }
+      if(btn.dataset.act==='clear'){ box.value=''; col.classList.remove('valid','invalid'); }
+    });
+  }
+  wireGrid(els.grid.small); wireGrid(els.grid.mid); wireGrid(els.grid.large);
+
+  /* ボタン */
+  document.getElementById('gen').addEventListener('click',render);
+  document.getElementById('check').addEventListener('click',checkAll);
+  document.getElementById('hint').addEventListener('click',highlightCommon);
+  document.getElementById('clearSel').addEventListener('click',clearMarks);
+</script>
+</body>
+</html>
